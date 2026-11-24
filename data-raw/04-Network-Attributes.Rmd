@@ -1,0 +1,547 @@
+---
+title: "Network Attributes"
+params:
+  city: "Jacksonville"
+---
+
+In this document we aim to partition the network based on walksheds.
+
+We tried smoothing the pseudo-nodes, but this process messed up with the geometry of the network which affects some of the network analysis, so we decided not to proceed. Instead, we use the network as is. Intersecting the network mutilates all edges that cross the boundary of the pedshed. To avoid this we keep track of the indices of the edges that intersect the pedshed and then retrieve them from the network.
+
+# Preliminaries
+
+Load packages:
+```{r warning=FALSE, message=FALSE}
+library(dplyr) # A Grammar of Data Manipulation
+library(ggraph) # An Implementation of Grammar of Graphics for Graphs and Networks
+library(ggplot2) # Create Elegant Data Visualisations Using the Grammar of Graphics
+library(glue) # Interpreted String Literals
+library(here) # A Simpler Way to Find Your Files
+library(igraph) # Network Analysis and Visualization
+library(purrr)
+#library(patchwork) # The Composer of Plots
+#library(skimr) # Compact and Flexible Summaries of Data
+library(r5r)
+library(sf) # Simple Features for R
+library(sfnetworks) # Tidy Geospatial Networks
+library(tidyr) # Tidy Messy Data
+library(usethis)
+```
+
+Load the data object with the walksheds:
+```{r}
+# Walksheds Dataframe
+load(file = glue::glue(here::here(),
+                       "/data-raw/intermediate-data-objects/{params$city}_walksheds.rda"))
+```
+
+Then, set up the pathing to the PBF file to use for the {r5r} routing:
+```{r set up r5 path}
+r5_path <- file.path(glue::glue(here::here(), "/data-raw/r5_graph/{params$city}"))
+# fix pathing when possible
+```
+
+Build the graph:
+```{r build-graph, include = FALSE}
+r5_graph <- r5r::build_network(data_path = r5_path, 
+                            verbose = FALSE)
+```
+
+Retrieve network as a simple features object:
+```{r}
+network <- street_network_to_sf(r5_graph)
+```
+
+Extract the edges of the network:
+```{r}
+network_edges <- network$edges
+```
+
+<!---
+Calculate network attributes by walkshed:
+```{r warning=FALSE}
+# Time algorithm
+start.time <- Sys.time()
+
+# Initialize data frame
+walksheds_da_net_vars <- data.frame(GEOID = walksheds$GEOID,
+                                    n_nodes = numeric(nrow(walksheds)), 
+                                    transitivity = numeric(nrow(walksheds)),
+                                    motifs_3 = numeric(nrow(walksheds)),
+                                    motifs_4 = numeric(nrow(walksheds)),
+                                    n_edges = numeric(nrow(walksheds)),
+                                    diameter = numeric(nrow(walksheds)), 
+                                    radius = numeric(nrow(walksheds)),
+                                    girth = numeric(nrow(walksheds)), 
+                                    global_efficiency = numeric(nrow(walksheds)),
+                                    edge_density = numeric(nrow(walksheds)),
+                                    edge_connectivity = numeric(nrow(walksheds)),
+                                    mean_distance = numeric(nrow(walksheds)),
+                                    min_cut = numeric(nrow(walksheds)))
+
+for(i in 1:nrow(walksheds)){
+  # Find the intersection between the edges and the walksheds. The edges will be truncated, but the indices can be used to retrieve the full edges.
+  wsnet <- network_edges |>
+    st_filter(
+      walksheds[i,],
+      .predicate = st_intersects)
+  
+  # Extract the full edges that were found to intersect the walkshed
+  wsnet <- network_edges |> 
+    filter(edge_index %in% wsnet$edge_index)
+  
+  # Convert to sfnetwork
+  wsnet <- as_sfnetwork(wsnet)
+  
+  E(wsnet)$weight <- E(wsnet)$length
+  walksheds_da_net_vars$n_nodes[i] <- gorder(wsnet)
+  walksheds_da_net_vars$transitivity[i] <- transitivity(wsnet)
+  walksheds_da_net_vars$motifs_3[i] <- count_motifs(wsnet, size = 3)
+  walksheds_da_net_vars$motifs_4[i] <- count_motifs(wsnet, size = 4)
+  walksheds_da_net_vars$n_edges[i] <- gsize(wsnet)
+  walksheds_da_net_vars$diameter[i] <- diameter(wsnet)
+  walksheds_da_net_vars$radius[i] <- radius(wsnet)
+  walksheds_da_net_vars$girth[i] <- girth(wsnet)$girth
+  walksheds_da_net_vars$global_efficiency[i] <- global_efficiency(wsnet)
+  walksheds_da_net_vars$edge_density[i] <- edge_density(wsnet)
+  walksheds_da_net_vars$edge_connectivity[i] <- edge_connectivity(wsnet)
+  walksheds_da_net_vars$mean_distance[i] <- mean_distance(wsnet)
+  walksheds_da_net_vars$min_cut[i] <- min_cut(wsnet)
+}
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
+```
+--->
+
+Define a function to calculate the attributes of the network corresponding to a walkshed:
+```{r}
+netatt <- function(x, y, z){
+  # x is the vector with walkshed GEOIDs
+  # y is the vector with walkshed geometries
+  # y is the data object with the edges of the network
+  results <- data.frame(GEOID = x,
+                        n_nodes = numeric(1), 
+                        transitivity = numeric(1),
+                        motifs_3 = numeric(1),
+                        motifs_4 = numeric(1),
+                        n_edges = numeric(1),
+                        diameter = numeric(1), 
+                        radius = numeric(1),
+                        girth = numeric(1), 
+                        global_efficiency = numeric(1),
+                        edge_density = numeric(1),
+                        edge_connectivity = numeric(1),
+                        mean_distance = numeric(1),
+                        min_cut = numeric(1))
+  
+  wsnet <- z |>
+    sf::st_filter(
+      y,
+      .predicate = st_intersects)
+  
+  # Extract the full edges that were found to intersect the walkshed
+  wsnet <- z |> 
+    dplyr::filter(edge_index %in% wsnet$edge_index)
+  
+  # Convert to sfnetwork
+  wsnet <- sfnetworks::as_sfnetwork(wsnet)
+  
+  E(wsnet)$weight <- E(wsnet)$length
+  results$n_nodes <- gorder(wsnet)
+  results$transitivity <- transitivity(wsnet)
+  results$motifs_3 <- count_motifs(wsnet, size = 3)
+  results$motifs_4 <- count_motifs(wsnet, size = 4)
+  results$n_edges <- gsize(wsnet)
+  results$diameter <- diameter(wsnet)
+  results$radius <- radius(wsnet)
+  results$girth <- girth(wsnet)$girth
+  results$global_efficiency <- global_efficiency(wsnet)
+  results$edge_density <- edge_density(wsnet)
+  results$edge_connectivity <- edge_connectivity(wsnet)
+  results$mean_distance <- mean_distance(wsnet)
+  results$min_cut <- min_cut(wsnet)
+  
+  return(results)
+}
+```
+
+Use {purrr} to obtain the network attributes for the walksheds:
+<!---
+
+This seems to be slower than just map2!
+```{r}
+out2 <- map2(walksheds$GEOID, 
+             walksheds$geometry, 
+             in_parallel( \(x, y) netatt(x, y, network_edges), 
+                          netatt = netatt, network_edges = network_edges))
+```
+--->
+
+```{r}
+start.time <- Sys.time()
+
+out <- map2(walksheds$GEOID, 
+             walksheds$geometry, 
+             \(x, y) netatt(x, y, network_edges), .progress = TRUE)
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
+```
+
+Convert outputs to datafame:
+```{r}
+net_attributes <- out |>
+  list_c()
+```
+
+Rename and save:
+```{r}
+new_name <- glue::glue("{params$city}_net_attributes")
+assign(new_name, net_attributes)
+do.call("use_data", list(as.name(new_name), overwrite = TRUE))
+```
+
+
+
+<!--
+Join the type of urban fabric:
+```{r}
+walksheds_da_net_vars <- walksheds_da_net_vars |>
+  mutate(Type = walksheds_da$Type) |>
+  select(GeoUID, Type, n_nodes:min_cut)
+```
+
+Save the data object:
+```{r}
+save(walksheds_da_net_vars, 
+     file = glue::glue(here::here(), "/data/walksheds_da_net_vars.rda"), 
+     compress = "xz")
+```
+
+Calculate network attributes by walkshed for the validation set:
+```{r warning=FALSE}
+# Time algorithm
+start.time <- Sys.time()
+
+# Initialize data frame
+walksheds_validation_net_vars <- data.frame(GeoUID = walksheds_validation$GeoUID,
+                                            n_nodes = numeric(nrow(walksheds_validation)), 
+                                            transitivity = numeric(nrow(walksheds_validation)),
+                                            motifs_3 = numeric(nrow(walksheds_validation)),
+                                            motifs_4 = numeric(nrow(walksheds_validation)),
+                                            n_edges = numeric(nrow(walksheds_validation)),
+                                            diameter = numeric(nrow(walksheds_validation)), 
+                                            radius = numeric(nrow(walksheds_validation)),
+                                            girth = numeric(nrow(walksheds_validation)), 
+                                            global_efficiency = numeric(nrow(walksheds_validation)),
+                                            edge_density = numeric(nrow(walksheds_validation)),
+                                            edge_connectivity = numeric(nrow(walksheds_validation)),
+                                            mean_distance = numeric(nrow(walksheds_validation)),
+                                            min_cut = numeric(nrow(walksheds_validation)))
+
+for(i in 1:nrow(walksheds_validation)){
+  # Find the intersection between the edges and the walksheds. The edges will be truncated, but the indices can be used to retrieve the full edges.
+  wsnet <- hamilton_edges |>
+    st_filter(
+      walksheds_validation[i,],
+      .predicate = st_intersects)
+  
+  # Extract the full edges that were found to intersect the walkshed
+  wsnet <- hamilton_edges |> 
+    filter(edge_index %in% wsnet$edge_index)
+  
+  # Convert to sfnetwork
+  wsnet <- as_sfnetwork(wsnet)
+  
+  E(wsnet)$weight <- E(wsnet)$length
+  walksheds_validation_net_vars$n_nodes[i] <- gorder(wsnet)
+  walksheds_validation_net_vars$transitivity[i] <- transitivity(wsnet)
+  walksheds_validation_net_vars$motifs_3[i] <- count_motifs(wsnet, size = 3)
+  walksheds_validation_net_vars$motifs_4[i] <- count_motifs(wsnet, size = 4)
+  walksheds_validation_net_vars$n_edges[i] <- gsize(wsnet)
+  walksheds_validation_net_vars$diameter[i] <- diameter(wsnet)
+  walksheds_validation_net_vars$radius[i] <- radius(wsnet)
+  walksheds_validation_net_vars$girth[i] <- girth(wsnet)$girth
+  walksheds_validation_net_vars$global_efficiency[i] <- global_efficiency(wsnet)
+  walksheds_validation_net_vars$edge_density[i] <- edge_density(wsnet)
+  walksheds_validation_net_vars$edge_connectivity[i] <- edge_connectivity(wsnet)
+  walksheds_validation_net_vars$mean_distance[i] <- mean_distance(wsnet)
+  walksheds_validation_net_vars$min_cut[i] <- min_cut(wsnet)
+}
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
+```
+
+Join the type of urban fabric:
+```{r}
+walksheds_validation_net_vars <- walksheds_validation_net_vars |>
+  mutate(Type = walksheds_validation$Type) |>
+  select(GeoUID, Type, n_nodes:min_cut)
+```
+
+Save the data object:
+```{r}
+save(walksheds_validation_net_vars, 
+     file = glue::glue(here::here(), 
+                       "/data/walksheds_validation_net_vars.rda"),
+     compress = "xz")
+```
+
+
+  
+```{r load packages}
+library(tidycensus)
+library(tigris)
+library(dplyr) # A Grammar of Data Manipulation
+library(ggraph) # An Implementation of Grammar of Graphics for Graphs and Networks
+library(ggplot2) # Create Elegant Data Visualisations Using the Grammar of Graphics
+library(glue) # Interpreted String Literals
+library(here) # A Simpler Way to Find Your Files
+library(igraph) # Network Analysis and Visualization
+library(sf) # Simple Features for R
+library(tidygraph) # A Tidy API for Graph Manipulation
+library(tidyr) # Tidy Messy Data
+library(purrr) # Functional Programming Tools
+library(units) # Measurement Units for R Vectors
+library(ggpubr)
+```
+
+```{r}
+# Walksheds Dataframe
+load(file = glue::glue(here::here(),
+                       "/data-raw/intermediate-data-objects/{params$city}_walksheds_df.rda"))
+```
+
+  # Downloading Census Data
+
+```{r}
+tracts <- get_decennial(geography = "tract",
+                           variables = "H1_001N",
+                           state = params$states,
+                           year = 2020,
+                           geometry = TRUE)
+```
+
+# Obtaining Demographic Data from US Census
+
+```{r}
+# Median income in past 12 months: B06011_001 (individual income), B19013_001 (household income)
+
+income <- get_acs(
+  state = params$states,
+  geography = "tract",
+  variables = "B19013_001",
+  geometry = TRUE,
+  output = "wide",
+  year = 2020)
+
+income <- st_drop_geometry(income)
+```
+
+https://api.census.gov/data/2020/dec/pl/groups/P2.html
+
+```{r}
+white_p <- get_decennial(
+  state = params$states,
+  geography = "tract",
+  variables = "P2_005N",
+  geometry = TRUE,
+  output = "wide",
+  year = 2020)
+
+# previously used B02001_002 (and was set to get_acs)
+
+white_p <- st_drop_geometry(white_p)
+
+white_population <- sum(white_p$P2_005N)
+
+white_population
+```
+
+```{r}
+black_p <- get_decennial(
+  state = params$states,
+  geography = "tract",
+  variables = "P2_006N",
+  geometry = TRUE,
+  output = "wide",
+  year = 2020)
+
+# B02001_003 via get_acs() previously
+
+black_p <- st_drop_geometry(black_p)
+
+black_population <- sum(black_p$P2_006N)
+
+black_population
+```
+
+```{r}
+hispanic_p <- get_decennial(
+  state = params$states,
+  geography = "tract",
+  variables = "P2_002N",
+  geometry = TRUE,
+  output = "wide",
+  year = 2020)
+
+hispanic_p <- st_drop_geometry(hispanic_p)
+
+hispanic_population <- sum(hispanic_p$P2_002N)
+
+hispanic_population
+```
+
+```{r}
+asian_p <- get_decennial(
+  state = params$states,
+  geography = "tract",
+  variables = "P2_008N",
+  geometry = TRUE,
+  output = "wide",
+  year = 2020)
+
+asian_p <- st_drop_geometry(asian_p)
+
+asian_population <- sum(asian_p$P2_008N)
+
+asian_population
+```
+
+# Compiling Walksheds_DF
+
+Note: right now walksheds_df has the same name as the df file from notebook-01 (should I change one?)
+
+```{r}
+walksheds_df <- walksheds_df |>
+  left_join(income |> select(GEOID, B19013_001E), by = "GEOID") |>
+  left_join(white_p |> select(GEOID, P2_005N), by = "GEOID") |>
+  left_join(black_p |> select(GEOID, P2_006N), by = "GEOID") |>
+  left_join(hispanic_p |> select(GEOID, P2_002N), by = "GEOID") |>
+  left_join(asian_p |> select(GEOID, P2_008N), by = "GEOID")
+```
+
+```{r}
+walksheds_df <- walksheds_df |>
+  rename(household_income = B19013_001E) |>
+  rename(white_pop = P2_005N) |>
+  rename(black_pop = P2_006N) |>
+  rename(hispanic_pop = P2_002N) |>
+  rename(asian_pop = P2_008N) |>
+  mutate() |>
+  rename(tract_name = NAME) |> # should I keep this to change from NAME to tract_name? or remove altogether
+  rename(housing_count = HousingCount) |>
+  rename(primary_ruca = PrimaryRUCA) |>
+  rename(population_count = PopulationCount) |>
+  rename(walkshed_area = WalkshedArea)
+```
+
+How to change order of columns (if necessary)?
+
+```{r}
+# Walksheds Dataframe
+save(walksheds_df, 
+     file = glue::glue(here::here(),
+                       "/data-raw/intermediate-data-objects/{params$city}_walksheds_df_final.rda"),
+     compress = "bzip2")
+```
+
+```{r}
+ggplot(walksheds_df, aes(fill = (white_pop/population_count))) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(option = "turbo") +
+labs(fill = "Portion of tract population that
+is non-Hispanic white only")
+```
+
+```{r}
+RUCA_exclude <- c(2:6)
+
+RUCA_1_tracts <- walksheds_df |>
+  filter(!(primary_ruca %in% RUCA_exclude))
+```
+
+```{r}
+ggplot(RUCA_1_tracts, aes(fill = (white_pop/population_count))) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(option = "turbo") +
+labs(fill = "Portion of tract population that
+is non-Hispanic white only")
+```
+
+```{r}
+ggplot(walksheds_df, aes(fill = (black_pop/population_count))) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(option = "turbo") +
+labs(fill = "Portion of tract population that
+is non-Hispanic black only")
+```
+
+```{r}
+ggplot(RUCA_1_tracts, aes(fill = (black_pop/population_count))) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(option = "turbo") +
+labs(fill = "Portion of tract population that
+is non-Hispanic black only")
+```
+
+Note that the graphs below are not population-weighted.
+
+```{r}
+walksheds_df <- walksheds_df |>
+  mutate(white_prop = white_pop/population_count)
+```
+
+```{r}
+ggscatter(walksheds_df, x = "white_prop", y = "walkshed_area", add = "reg.line", shape = 19, size = 1, xlab = "Proportion of White Population in Census Tract", ylab = "Area of Walkshed in Square Meters", font.label = c(5, "plain", "black")) +
+  stat_cor(label.x = 0.75, label.y = 2000000) #label placement
+```
+
+```{r}
+walksheds_df <- walksheds_df |>
+  mutate(black_prop = black_pop/population_count)
+```
+
+```{r}
+ggscatter(walksheds_df, x = "black_prop", y = "walkshed_area", add = "reg.line", shape = 19, size = 1, xlab = "Proportion of Black Population in Census Tract", ylab = "Area of Walkshed in Square Meters", font.label = c(5, "plain", "black")) +
+  stat_cor(label.x = 0.75, label.y = 2000000) #label placement
+```
+
+```{r}
+ggscatter(walksheds_df, x = "household_income", y = "walkshed_area", add = "reg.line", shape = 19, size = 1, xlab = "Average Household Income in Census Tract (Annual, USD)", ylab = "Area of Walkshed in Square Meters", xlim = c(0, 155000)) +
+  stat_cor(label.x = 120000, label.y = 2000000) #label placement
+```
+
+How to include population weighting (especially for the R value)?
+e.g. (black pop / total pop) * black pop ?
+
+```{r}
+walksheds_df <- walksheds_df |>
+  mutate(white_prop_weighted = white_pop/population_count*white_pop)
+```
+
+```{r}
+ggscatter(walksheds_df, x = "white_prop_weighted", y = "walkshed_area", add = "reg.line", shape = 19, size = 1, xlab = "Weighted White Population Proportion in Census Tract", ylab = "Area of Walkshed in Square Meters", font.label = c(5, "plain", "black")) +
+  stat_cor(label.x = 0.75, label.y = 2000000) #label placement
+```
+
+^ But it doesn't put extra emphasis on those tracts with a higher weighted population and it doesn't compare how much of the tract has a black population in comparison.
+
+```{r}
+walksheds_df <- walksheds_df |>
+  mutate(black_prop_weighted = black_pop/population_count*black_pop)
+```
+
+```{r}
+ggscatter(walksheds_df, x = "black_prop_weighted", y = "walkshed_area", add = "reg.line", shape = 19, size = 1, xlab = "Weighted Black Population Proportion in Census Tract", ylab = "Area of Walkshed in Square Meters", font.label = c(5, "plain", "black")) +
+  stat_cor(label.x = 0.75, label.y = 2000000) #label placement
+```
