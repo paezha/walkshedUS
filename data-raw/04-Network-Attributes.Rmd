@@ -1,7 +1,7 @@
 ---
 title: "Network Attributes"
 params:
-  city: "Jacksonville"
+  city: "Columbus"
 ---
 
 In this document we aim to partition the network based on walksheds.
@@ -215,7 +215,7 @@ walksheds_da_net_vars <- walksheds_da_net_vars |>
 ```
 
 Save the data object:
-```{r}
+```{r}f
 save(walksheds_da_net_vars, 
      file = glue::glue(here::here(), "/data/walksheds_da_net_vars.rda"), 
      compress = "xz")
