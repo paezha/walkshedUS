@@ -1,7 +1,7 @@
 ---
 title: "Network Attributes"
 params:
-  city: "Columbus"
+  city: "Boston"
 ---
 
 In this document we aim to partition the network based on walksheds.
