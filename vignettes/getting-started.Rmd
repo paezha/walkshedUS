@@ -228,18 +228,6 @@ for(i in 1:n_walksheds){
 end.time <- Sys.time()
 time.taken <- end.time - start.time
 time.taken
-# took 1.5 hours to run
-```
-
-Save walkshed stores file to avoid re-running previous code every time:
-```{r}
-# Walkshed_stores list
-save(walkshed_stores, 
-     file = glue::glue(here::here(),
-                       "/data-raw/intermediate-data-objects/atlanta_walkshed_stores.rda"),
-     compress = "bzip2")
-
-# save elsewhere?
 ```
 
 ```{r}
