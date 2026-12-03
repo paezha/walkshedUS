@@ -1,0 +1,136 @@
+---
+title: "Network Attributes"
+params:
+  city: "Denver"
+---
+
+In this document we aim to partition the network based on walksheds.
+
+We tried smoothing the pseudo-nodes, but this process messed up with the geometry of the network which affects some of the network analysis, so we decided not to proceed. Instead, we use the network as is. Intersecting the network mutilates all edges that cross the boundary of the pedshed. To avoid this we keep track of the indices of the edges that intersect the pedshed and then retrieve them from the network.
+
+# Preliminaries
+
+Load packages:
+```{r load-packages, warning=FALSE, message=FALSE}
+library(dplyr) # A Grammar of Data Manipulation
+library(ggraph) # An Implementation of Grammar of Graphics for Graphs and Networks
+library(ggplot2) # Create Elegant Data Visualisations Using the Grammar of Graphics
+library(glue) # Interpreted String Literals
+library(here) # A Simpler Way to Find Your Files
+library(igraph) # Network Analysis and Visualization
+library(purrr)
+#library(patchwork) # The Composer of Plots
+#library(skimr) # Compact and Flexible Summaries of Data
+library(r5r)
+library(sf) # Simple Features for R
+library(sfnetworks) # Tidy Geospatial Networks
+library(tidyr) # Tidy Messy Data
+library(usethis)
+```
+
+Load the data object with the walksheds:
+```{r load-walksheds}
+# Walksheds Dataframe
+load(file = glue::glue(here::here(),
+                       "/data-raw/intermediate-data-objects/{params$city}_walksheds.rda"))
+```
+
+Then, set up the pathing to the PBF file to use for the {r5r} routing:
+```{r set up r5 path}
+r5_path <- file.path(glue::glue(here::here(), "/data-raw/r5_graph/{params$city}"))
+# fix pathing when possible
+```
+
+Build the graph:
+```{r build-graph, include = FALSE}
+r5_graph <- r5r::build_network(data_path = r5_path, 
+                            verbose = FALSE)
+```
+
+Retrieve network as a simple features object:
+```{r retrieve-network-as-sf}
+network <- street_network_to_sf(r5_graph)
+```
+
+Extract the edges of the network:
+```{r extract-network-edges}
+network_edges <- network$edges
+```
+
+Define a function to calculate the attributes of the network corresponding to a walkshed:
+```{r define-function-for-network-attributes}
+netatt <- function(x, y, z){
+  # x is the vector with walkshed GEOIDs
+  # y is the vector with walkshed geometries
+  # y is the data object with the edges of the network
+  results <- data.frame(GEOID = x,
+                        n_nodes = numeric(1), 
+                        transitivity = numeric(1),
+                        motifs_3 = numeric(1),
+                        motifs_4 = numeric(1),
+                        n_edges = numeric(1),
+                        diameter = numeric(1), 
+                        radius = numeric(1),
+                        girth = numeric(1), 
+                        global_efficiency = numeric(1),
+                        edge_density = numeric(1),
+                        edge_connectivity = numeric(1),
+                        mean_distance = numeric(1),
+                        min_cut = numeric(1))
+  
+  wsnet <- z |>
+    sf::st_filter(
+      y,
+      .predicate = st_intersects)
+  
+  # Extract the full edges that were found to intersect the walkshed
+  wsnet <- z |> 
+    dplyr::filter(edge_index %in% wsnet$edge_index)
+  
+  # Convert to sfnetwork
+  wsnet <- sfnetworks::as_sfnetwork(wsnet)
+  
+  E(wsnet)$weight <- E(wsnet)$length
+  results$n_nodes <- gorder(wsnet)
+  results$transitivity <- transitivity(wsnet)
+  results$motifs_3 <- count_motifs(wsnet, size = 3)
+  results$motifs_4 <- count_motifs(wsnet, size = 4)
+  results$n_edges <- gsize(wsnet)
+  results$diameter <- diameter(wsnet)
+  results$radius <- radius(wsnet)
+  results$girth <- girth(wsnet)$girth
+  results$global_efficiency <- global_efficiency(wsnet)
+  results$edge_density <- edge_density(wsnet)
+  results$edge_connectivity <- edge_connectivity(wsnet)
+  results$mean_distance <- mean_distance(wsnet)
+  results$min_cut <- min_cut(wsnet)
+  
+  return(results)
+}
+```
+
+Use {purrr} to obtain the network attributes for the walksheds:
+```{r calculate-network-attributes}
+start.time <- Sys.time()
+
+out <- map2(walksheds$GEOID, 
+             walksheds$geometry, 
+             \(x, y) netatt(x, y, network_edges), .progress = TRUE)
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
+```
+
+Convert outputs to datafame:
+```{r convert-outputs-to-dataframe}
+net_attributes <- out |>
+  list_c()
+```
+
+Rename and save:
+```{r rename-and-save}
+new_name <- glue::glue("{params$city}_net_attributes")
+assign(new_name, net_attributes)
+do.call("use_data", list(as.name(new_name), overwrite = TRUE))
+```

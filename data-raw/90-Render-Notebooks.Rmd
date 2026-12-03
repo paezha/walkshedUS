@@ -1,0 +1,20 @@
+---
+title: "Programatically render notebook"
+output: html_notebook
+---
+
+
+This notebook is to programmatically render notebook `04-Network-Attributes.Rmd`.
+
+Create a list of city names for rendering:
+```{r}
+city_name <- c("Dallas")
+```
+
+Render:
+```{r}
+for (city in city_name) {
+  rmarkdown::render('04-Network-Attributes.Rmd', params = list(city = city))
+}
+```
+
