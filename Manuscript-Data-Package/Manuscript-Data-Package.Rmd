@@ -80,6 +80,17 @@ The aim of this paper is to walk readers through the data sets, illustrate a use
 
 # Data sources and preprocessing
 
+Figure X presents a diagram showing the process of creating walksheds and obtaining their population for urban census tracts in the USA.
+
+After selecting a city of interest, we used US Census data to plot the census tracts in the city’s metropolitan statistical area (MSA) in RStudio. A MSA is a generous definition of the area of interest, since it includes the urban nucleus (e.g. Phoenix) and all the neighboring communities that are tightly integrated with it—both those that share boundaries with the urban nucleus and those that do not. 
+
+Then, we plotted the city’s boundaries within the MSA, producing a more focused region of the area of interest. If there were several urban areas that shared the same city name, we filtered out the unrelated cities. Likewise, we removed non-bordering MSAs. Then, we plotted the filtered MSA. Next, we obtained the census tracts’ centroids, filtered them to keep only those within the MSA, and plotted their respective tracts. We then obtained the state and tract population for each of the retained tracts.  
+
+RUCA (Rural-Urban Commuting Area) values are created by the USDA Economic Research Service to rank each census tract in the USA from metropolitan/urban (1) to rural (10). Values of 1 to 3 represent metropolitan areas and their commuting zones, 4 to 6 are micropolitan areas and their commuting zones, and 7 to 10 are small town areas, small town commuting zones, and rural areas. To remove the small town and rural tracts, we plotted the RUCA value of each census tract and filtered out those with a RUCA value greater than 6. We also calculated the population of each urban tract that remained.
+
+Next, we created a single bounding box around all the retained tracts with a buffer of 1000 meters, in case the walkshed extended past the most exterior tracts. 1000 meters was chosen as 900 meters is the maximum straight-line walking distance at a speed of 3.6 km/h and a time of 15 minutes. The coordinates of the bounding box were outputted. We used a website called bbbike to extract the area’s network data from OpenStreetMap, using the coordinates that had been outputted. Using the network data, we found the theoretical maximum area that could be walked from the tract’s centroid with a walking speed of 3.6 km/h and a time of 15 minutes, which was then used as the boundary when routing the walksheds for each tract.
+
+Using the theoretical walkshed, we obtained H3 cells (hexagonal cells part of a global grid system) that covered this area. To route the actual walksheds, we tested which H3 cells could be reached by walking at 3.6 km/h for 15 minutes from the tract’s centroid, which was done using the r5r package. The H3 cells that could be reached were retrieved as a single multipolygon, representing the tract’s walkshed. This was saved to the dataframe file (walksheds_df) and plotted. We then calculated the area of the walkshed and saved it to the walksheds_df file. Lastly, we calculated the new tract populations for those that had walksheds and saved it to the walksheds_df file.
 
 ## US Census
 
