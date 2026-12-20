@@ -8,7 +8,7 @@ This notebook is to programmatically render notebook `04-Network-Attributes.Rmd`
 
 Create a list of city names for rendering:
 ```{r}
-city_name <- c("Detroit", "Houston", "Las Vegas", "Los Angeles", "Miami", "Milwaukee", "Minneapolis", "Nashville", "New York", "Oklahoma")
+city_name <- c("Orlando", "Philadelphia", "Phoenix", "Pittsburgh", "Portland", "Riverside", "Sacramento", "San Francisco", "San Jose", "Seattle", "St. Louis", "Virginia Beach", "Washington")
 ```
 
 Render:

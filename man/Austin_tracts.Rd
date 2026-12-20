@@ -8,9 +8,9 @@
 An object of class \code{sf} (inherits from \code{tbl_df}, \code{tbl}, \code{data.frame}) with 488 rows and 12 columns.
 }
 \source{
-Census tract, population count, housing count data obtained from the 2020 US Decennial Census (\url{URL})\cr
-Annual household income for census tracts data obtained from the 2020 US ACS Census (\url{URL})\cr
-Primary RUCA codes obtained from the USDA Economic Research Service (2020) (\url{URL})\cr
+Census tract, population count, housing count data obtained from the 2020 US Decennial Census using package \code{tidycensus}
+Annual household income for census tracts data obtained from the 2020 US ACS Census using package \code{tidycensus}
+Primary RUCA codes obtained from the USDA Economic Research Service (2020) (\url{https://www.ers.usda.gov/data-products/rural-urban-commuting-area-codes})\cr
 Walkshed areas in square meters calculated using the walkshed multipolygons
 }
 \usage{
