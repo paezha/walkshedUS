@@ -1,0 +1,342 @@
+---
+title: "sample-vignette"
+output: pdf_document
+vignette: >
+  %\VignetteIndexEntry{sample-vignette}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+This vignette will demonstrate how to use the walkshed data from the walkshedUS package in conjunction with store data from OpenStreetMap (obtained using the osmdata package).
+
+```{r instsall package, include = FALSE, eval = FALSE}
+pak::pkg_install("paezha/walkshedUS")
+```
+
+The packages used for this vignette include:
+
+```{r setup}
+library(walkshedUS)
+library(sf)
+library(osmdata)
+library(ggplot2)
+library(data.table)
+library(dplyr)
+```
+
+And then we can load the data objects from this package, which include Atlanta's walksheds file `Atlanta_walksheds`, Atlanta's tracts file `Atlanta_tracts`, and the `msa_bboxes` file.
+
+```{r}
+data("Atlanta_walksheds")
+data("Atlanta_tracts")
+data("msa_bboxes")
+```
+
+```{r check if walksheds object loaded correctly, include = FALSE}
+plot(Atlanta_walksheds[1,])
+```
+
+```{r check if tracts object loaded correctly, include = FALSE}
+plot(Atlanta_tracts[1,])
+```
+
+Now, set the bounding box for extracting OpenStreetMap data. Atlanta's bounding box information can be extracted from the `msa_bboxes` file provided in the walkshedUS package.
+
+```{r}
+atlanta_bbox <- msa_bboxes[1,]
+
+bb_coords <- c(atlanta_bbox$xmin, atlanta_bbox$ymin, atlanta_bbox$xmax, atlanta_bbox$ymax)
+
+# bb_coords <- opq(bbox = c(atlanta_bbox$xmin, atlanta_bbox$ymin, atlanta_bbox$xmax, atlanta_bbox$ymax))
+```
+
+Obtain OSM data for Atlanta using the osmdata package:
+
+```{r}
+convenience_stores <- opq(bbox = bb_coords, timeout = 300) |>
+  add_osm_feature(key = "shop", 
+                  value = "convenience") |>
+  osmdata_sf()
+```
+
+Once the OSM data for convenience stores within Atlanta's boundaries are obtained, the points, polygons, and multipolygons of the dataset must be combined and filtered. In this case, they were filtered and combined into a variable called `atlanta_stores_filtered`, with the individual store points visible in the plot below (overlayed on Atlanta's census tract boundaries, as seen in light grey).
+
+```{r, include = FALSE}
+store_points <- convenience_stores$osm_points
+
+store_polygons <- convenience_stores$osm_polygons
+  
+store_multipolygons <- convenience_stores$osm_multipolygons
+```
+
+```{r, include = FALSE}
+store_points_filtered <- store_points[, c(1, 72)]
+
+store_polygons_filtered <- store_polygons[, c(1, 114)]
+
+store_multipolygons_filtered <- store_multipolygons[, c(1, 28)]
+```
+
+```{r, include = FALSE}
+store_points_geometries <- store_points_filtered |>
+  st_buffer(dist = 1)
+```
+
+```{r, include = FALSE}
+atlanta_stores <- bind_rows(store_points_geometries, store_polygons_filtered, store_multipolygons_filtered) |>
+  st_as_sf()
+```
+
+```{r, include = FALSE}
+atlanta_stores_filtered <- atlanta_stores |>
+  st_make_valid()
+```
+
+```{r, include = FALSE}
+atlanta_stores_filtered <- st_union(atlanta_stores_filtered)
+```
+
+```{r, include = FALSE}
+plot(atlanta_stores_filtered)
+# appears to plot al 1458 stores even after filtering
+```
+
+```{r, include = FALSE}
+atlanta_stores_filtered <- st_cast(atlanta_stores_filtered, "POLYGON") |> # setting to MULTIPOLYGON resulted in teh same number of polygons/stores with the same shapes
+  st_as_sf() |>
+  st_make_valid()
+```
+
+```{r, include = FALSE}
+# test chunk that was just added
+atlanta_stores_filtered <- st_centroid(atlanta_stores_filtered) # will rename the variable to include the word centroids later
+```
+
+```{r, echo = FALSE}
+ggplot() +
+  geom_sf(data = Atlanta_tracts, fill = NA, color = "lightgrey") +
+  geom_sf(data = atlanta_stores_filtered, color = "darkred", size = 0.5) +
+  theme_void()
+```
+
+From there, we can obtain a sample walkshed and observe which/how many convenience stores reside within it. The one below has 3 walksheds within its boundaries.
+
+```{r, include = FALSE}
+atlanta_walksheds_sample <- Atlanta_walksheds[1049,]
+# sample walkshed is one from the downtown core of Atlanta
+
+store_polygons_sample <- st_filter(atlanta_stores_filtered, atlanta_walksheds_sample, .predicate = st_intersects)
+```
+
+```{r, echo = FALSE}
+ggplot() +
+  geom_sf(data = atlanta_walksheds_sample, fill = "lightgrey", color = "black") +
+  geom_sf(data = store_polygons_sample, color = "darkred") +
+  theme_void()
+```
+
+We can test the same process but for 4 sample walksheds within the same region (Atlanta's inner city core). As seen below, the four walksheds are the four dark grey polygons, with their respective census tract boundaries outlined in a lighter grey. Each red dot represents a convenience store.
+
+```{r, include = FALSE}
+atlanta_walksheds_sample <- Atlanta_walksheds[1048:1051, ]
+```
+
+```{r, include = FALSE}
+n_walksheds <- nrow(atlanta_walksheds_sample)
+
+walkshed_stores_test <- vector("list", n_walksheds)
+
+for(i in 1:n_walksheds){
+  walkshed <- atlanta_walksheds_sample[i,]
+  walkshed_id <- as.character(walkshed$GEOID)
+  walkshed_stores_test[[walkshed_id]] <- st_filter(atlanta_stores_filtered, walkshed, .predicate = st_intersects)
+}
+```
+
+```{r, include = FALSE}
+walkshed_stores_df_test <- bind_rows(walkshed_stores_test, .id = "GEOID")
+```
+
+```{r, include = FALSE}
+walkshed_stores_count_test <- walkshed_stores_df_test |>
+  st_drop_geometry()
+```
+
+```{r, include = FALSE}
+walkshed_stores_count_test <- walkshed_stores_count_test |>
+  count(GEOID) |>
+  rename(store_count = n)
+```
+
+```{r, include = FALSE}
+tract_stores_sample <- left_join(walkshed_stores_count_test, Atlanta_tracts, by = "GEOID") |>
+  st_as_sf()
+```
+
+```{r, include = FALSE}
+tracts_sample_bbox <- tract_stores_sample |>
+  st_as_sf() |>
+  st_bbox()
+
+tracts_sample_bbox
+```
+
+```{r, echo = FALSE}
+ggplot() +
+  geom_sf(data = tract_stores_sample, fill = NA, color = "lightgrey") +
+  geom_sf(data = Atlanta_walksheds[1048:1051, ], fill = "darkgrey", color = "black") +
+  geom_sf(data = atlanta_stores_filtered, color = "darkred", size = 0.5) +
+  coord_sf(
+    xlim = c(-84.41740, -84.36560),
+    ylim = c(33.72183, 33.77465)
+  ) +
+  theme_minimal()
+```
+
+The diagram below shows the store counts per census tract.
+
+```{r}
+ggplot(tract_stores_sample, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_minimal() +
+  scale_fill_viridis_c(direction = -1, option = "mako") +
+labs(fill = "Number of stores within
+15 minutes of walking from
+the census tract centroid")
+```
+
+This process can then be repeated for all 1485 census tracts of Atlanta.
+
+```{r, include = FALSE}
+n_walksheds <- nrow(Atlanta_walksheds)
+
+walkshed_stores <- vector("list", n_walksheds)
+
+start.time <- Sys.time()
+
+for(i in 1:n_walksheds){
+  walkshed <- Atlanta_walksheds[i,]
+  walkshed_id <- as.character(walkshed$GEOID)
+  walkshed_stores[[walkshed_id]] <- st_filter(atlanta_stores_filtered, walkshed, .predicate = st_intersects)
+}
+
+end.time <- Sys.time()
+time.taken <- end.time - start.time
+time.taken
+```
+
+```{r, include = FALSE}
+walkshed_stores_df <- bind_rows(walkshed_stores, .id = "GEOID")
+```
+
+```{r, include = FALSE}
+walkshed_stores_count <- walkshed_stores_df |>
+  st_drop_geometry()
+```
+
+```{r, include = FALSE}
+walkshed_stores_count <- walkshed_stores_count |>
+  count(GEOID) |>
+  rename(store_count = n)
+```
+
+```{r, include = FALSE}
+tract_stores <- left_join(walkshed_stores_count, Atlanta_tracts, by = "GEOID") |>
+  st_as_sf()
+```
+
+```{r, include = FALSE}
+ggplot(tract_stores, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_minimal() +
+  scale_fill_viridis_c(direction = -1, option = "mako")
+```
+
+```{r, include = FALSE}
+sum(tract_stores$store_count)
+
+# count is only 222 in total including overlapping stores(?) but atlanta_stores_filtered has 1458 different objects, plus most tracts show they have 0 access to convenience stores
+```
+
+```{r, include = FALSE}
+tract_stores <- tract_stores[, 1:2] |>
+  st_drop_geometry()
+```
+
+```{r, include = FALSE}
+tract_stores <- left_join(Atlanta_tracts, tract_stores, by = "GEOID")
+```
+
+```{r, include = FALSE}
+tract_stores$store_count[is.na(tract_stores$store_count)] <- 0
+```
+
+```{r, include = FALSE}
+ggplot(tract_stores, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(direction = -1, option = "mako")
+```
+
+```{r, include = FALSE}
+ggplot() +
+  geom_sf(data = tract_stores, fill = NA, color = "lightgrey") +
+  geom_sf(data = Atlanta_walksheds[, ], fill = "darkgrey", color = "black") +
+  geom_sf(data = atlanta_stores_filtered, color = "darkred", size = 0.5) +
+  coord_sf(
+    xlim = c(-84.41740, -84.36560),
+    ylim = c(33.72183, 33.77465)
+  ) +
+  theme_void()
+```
+
+```{r, include = FALSE}
+ggplot(tract_stores, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(direction = -1, option = "mako") +
+  coord_sf(
+    xlim = c(-84.41740, -84.36560),
+    ylim = c(33.72183, 33.77465)
+  )
+```
+
+```{r, echo = FALSE}
+RUCA_exclude <- c(2:6)
+
+RUCA_1_tract_stores <- tract_stores |>
+  filter(!(primary_ruca %in% RUCA_exclude))
+
+ggplot(RUCA_1_tract_stores, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(option = "turbo") +
+labs(fill = "Number of stores within
+15 minutes of walking from
+the census tract centroid")
+```
+
+As seen above, most census tracts do not have a convenience store within a 15 minute walking distance of its (the tract's) centroid. But, if you zoom in on the inner core yet again, you will see the prevalence of convenience stores within a walking range of some census tract centroids increases substantially.
+
+```{r}
+ggplot(tract_stores, aes(fill = store_count)) + 
+  geom_sf() + 
+  theme_void() +
+  scale_fill_viridis_c(direction = -1, option = "mako") +
+  coord_sf(
+    xlim = c(-84.55, -84.3),
+    ylim = c(33.65, 33.85)
+  ) +
+labs(fill = "Number of stores within
+15 minutes of walking from
+the census tract centroid")
+```
+
+The above demonstrates how the readily-available walksheds data (as well as the tracts data, also available as part of the walkshedUS package) can be used in combination with other datasets and packages to allow for data analyses of any or all 41 metropolitan statistical areas included within the package, that total to \>50% of the entire population of the United States of America.
